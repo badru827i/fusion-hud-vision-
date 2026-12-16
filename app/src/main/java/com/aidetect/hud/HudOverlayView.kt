@@ -92,7 +92,7 @@ class HudOverlayView(context: Context) : View(context) {
     }
 
     private fun grid(c: Canvas) {
-        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(35,cyan)
+        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(35, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
         for(x in 0..1536 step 48) c.drawLine(x.toFloat(),85f,x.toFloat(),780f,p)
         for(y in 85..780 step 48) c.drawLine(0f,y.toFloat(),1536f,y.toFloat(),p)
     }
