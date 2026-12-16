@@ -112,7 +112,7 @@ class HudOverlayView(context: Context) : View(context) {
             val r=Math.toRadians(a.toDouble()); val inner=if(a%45==0)265f else 276f
             c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,cx+cos(r).toFloat()*290f,cy+sin(r).toFloat()*290f,p)
         }
-        p.strokeWidth=13f; p.color=Color.argb(100,cyan)
+        p.strokeWidth=13f; p.color=Color.argb(100, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
         val a=Math.toRadians(sweep.toDouble())
         c.drawLine(cx,cy,cx+cos(a).toFloat()*255f,cy+sin(a).toFloat()*255f,p)
         sweep=(sweep+2f)%360f
@@ -129,7 +129,7 @@ class HudOverlayView(context: Context) : View(context) {
         p.style=Paint.Style.FILL; p.color=color; p.textSize=size; p.typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD); c.drawText(s,x,y,p)
     }
     private fun rule(c:Canvas,l:Float,t:Float,r:Float,b:Float) {
-        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(85,cyan); c.drawLine(l,t,r,b,p)
+        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(85, Color.red(cyan), Color.green(cyan), Color.blue(cyan)); c.drawLine(l,t,r,b,p)
     }
     override fun onTouchEvent(event:MotionEvent):Boolean {
         if(event.action==MotionEvent.ACTION_UP) {
