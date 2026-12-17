@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                     .build()
                 objectAnalyzer?.close()
                 objectAnalyzer = LiveObjectAnalyzer { boxes ->
-                    runOnUiThread { detectionOverlay.setDetections(boxes) }
+                    runOnUiThread { detectionOverlay.setDetections(boxes); hud.setDetectedObjects(boxes) }
                 }
                 analysis.setAnalyzer(cameraExecutor, objectAnalyzer!!)
                 provider.unbindAll()
