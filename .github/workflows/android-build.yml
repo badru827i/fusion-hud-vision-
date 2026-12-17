@@ -1,6 +1,8 @@
 name: Android Build
 on:
   push:
+    branches: [main, "feature/continuous-knowledge-engine"]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
