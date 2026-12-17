@@ -19,9 +19,11 @@ class HudOverlayView(context: Context) : View(context) {
     private var scanning = false
     private var sweep = 0f
     private var radioTelemetry = "Wi-Fi telemetry waiting\nCellular telemetry waiting"
+    @Volatile private var detectedObjects: List<DetectionBox> = emptyList()
 
     fun setCameraState(value: Boolean) { cameraOnline = value; invalidate() }
     fun setRadioTelemetry(value: String) { radioTelemetry = value; invalidate() }
+    fun setDetectedObjects(value: List<DetectionBox>) { detectedObjects = value; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -46,7 +48,7 @@ class HudOverlayView(context: Context) : View(context) {
 
         panel(canvas, 20f, 470f, 458f, 610f, "CAMERA VIEW")
         txt(canvas, if (cameraOnline) "LIVE CAMERA PREVIEW" else "CAMERA PERMISSION REQUIRED", 48f, 530f, 16f, cyan)
-        txt(canvas, "OBJECT MODEL NOT CONNECTED", 48f, 566f, 13f, Color.WHITE)
+        txt(canvas, if (detectedObjects.isEmpty()) "NO OBJECT IN CURRENT FRAME" else "${detectedObjects.size} OBJECT(S) DETECTED", 48f, 566f, 13f, Color.WHITE)
         p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = cyan
         canvas.drawRect(48f, 490f, 430f, 590f, p)
 
@@ -59,7 +61,12 @@ class HudOverlayView(context: Context) : View(context) {
         radar(canvas)
 
         panel(canvas, 1100f, 102f, 1515f, 336f, "DETECTION RESULTS")
-        listOf("CAMERA AI" to "MODEL REQUIRED", "WI-FI SENSING" to "NOT AVAILABLE", "4G / 5G SENSING" to "NOT AVAILABLE", "FUSION STATUS" to "TELEMETRY ONLY").forEachIndexed { i, row ->
+        listOf(
+            "CAMERA AI" to if (detectedObjects.isEmpty()) "SCANNING" else "${detectedObjects.size} FOUND",
+            "WI-FI RADIO" to "RSSI ONLY",
+            "CELLULAR" to "4G / 5G INFO",
+            "FUSION" to "CAMERA + RADIO"
+        ).forEachIndexed { i, row ->
             val y = 165f+i*43f
             txt(canvas, "▣  ${row.first}", 1128f, y, 15f, Color.WHITE)
             txt(canvas, row.second, 1320f, y, 12f, green)
@@ -73,7 +80,7 @@ class HudOverlayView(context: Context) : View(context) {
             canvas.drawRect(x,540f-h,x+22f,540f,p)
             canvas.drawLine(x,540f-h,x+11f,522f-h,p)
         }
-        txt(canvas, "NO TARGET CONFIRMED", 1150f, 565f, 15f, Color.WHITE)
+        txt(canvas, if (detectedObjects.isEmpty()) "NO TARGET CONFIRMED" else detectedObjects.first().label.uppercase(), 1150f, 565f, 15f, Color.WHITE)
 
         panel(canvas, 1100f, 598f, 1515f, 770f, "LOG SYSTEM")
         listOf("Radio monitor initialized", "Wi-Fi RSSI / band readout", "Cellular type / signal readout", "Sensing requires supported hardware").forEachIndexed { i, v ->
@@ -129,7 +136,22 @@ class HudOverlayView(context: Context) : View(context) {
         p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE; c.drawCircle(cx,cy,21f,p)
         txt(c,"N",cx-7f,cy-198f,17f,cyan); txt(c,"E",cx+196f,cy+6f,17f,cyan)
         txt(c,"W",cx-211f,cy+6f,17f,cyan); txt(c,"S",cx-6f,cy+218f,17f,cyan)
-        txt(c,if(scanning) "SCAN ACTIVE" else "RADIO MONITOR",cx-75f,cy+34f,12f,Color.WHITE)
+        // Map camera-frame object centers to relative radar positions. This is not measured range.
+        detectedObjects.take(12).forEachIndexed { index, item ->
+            val dx = (item.left + item.right) / 2f - 0.5f
+            val dy = (item.top + item.bottom) / 2f - 0.5f
+            val mx = cx + dx * 260f
+            val my = cy + dy * 260f
+            p.style = Paint.Style.FILL
+            p.color = Color.rgb(255, 190, 35)
+            c.drawCircle(mx, my, 7f, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2f
+            c.drawCircle(mx, my, 12f, p)
+            p.style = Paint.Style.FILL
+            txt(c, "${index + 1}", mx + 10f, my - 8f, 12f, Color.WHITE)
+        }
+        txt(c,if(scanning) "SCAN ACTIVE" else "CAMERA RADAR",cx-75f,cy+34f,12f,Color.WHITE)
     }
     private fun panel(c:Canvas,l:Float,t:Float,r:Float,b:Float,title:String) {
         p.style=Paint.Style.FILL; p.color=ink; c.drawRoundRect(RectF(l,t,r,b),16f,16f,p)
