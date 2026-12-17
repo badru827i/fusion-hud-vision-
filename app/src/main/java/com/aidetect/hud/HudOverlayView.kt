@@ -17,7 +17,9 @@ class HudOverlayView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cameraOnline = false
     private var scanning = false
+    private var soundEnabled = true
     private var sweep = 0f
+    var onRadarStateChanged: ((scanning: Boolean, soundEnabled: Boolean) -> Unit)? = null
 
     fun setCameraState(value: Boolean) { cameraOnline = value; invalidate() }
 
@@ -70,7 +72,7 @@ class HudOverlayView(context: Context) : View(context) {
             canvas.drawLine(x,540f-h,x+11f,522f-h,p)
         }
         panel(canvas, 1100f, 598f, 1515f, 770f, "LOG SYSTEM")
-        listOf("AI Detection initialized", "Camera service ready", "Vision model pending", "Radar interface online").forEachIndexed { i, v ->
+        listOf("AI Detection initialized", "Camera service ready", "Vision model pending", "Radar audio " + if (soundEnabled) "enabled" else "muted").forEachIndexed { i, v ->
             txt(canvas, "[12:45:${17+i}]  $v", 1120f, 650f+i*28f, 13f, Color.WHITE)
         }
 
@@ -83,9 +85,9 @@ class HudOverlayView(context: Context) : View(context) {
         txt(canvas, "AI", 746f,713f,38f,cyan)
 
         panel(canvas,18f,790f,1518f,850f,"")
-        listOf("MENU","SCAN","RADAR","ANALYZE","AI DETECT  v1.0","3D MODE","SETTINGS","EXIT").forEachIndexed { i,v ->
-            val x=listOf(45f,205f,365f,525f,685f,960f,1130f,1350f)[i]
-            txt(canvas,v,x,829f,if(i==4)22f else 16f,cyan)
+        listOf("MENU","SCAN","RADAR","ANALYZE","AI DETECT  v1.0","3D MODE",if(soundEnabled) "SOUND ON" else "SOUND OFF","EXIT").forEachIndexed { i,v ->
+            val x=listOf(45f,205f,365f,525f,685f,960f,1110f,1350f)[i]
+            txt(canvas,v,x,829f,if(i==4)22f else 16f,if(i==6 && !soundEnabled) Color.LTGRAY else cyan)
         }
         canvas.restore()
         postInvalidateDelayed(80)
@@ -104,7 +106,7 @@ class HudOverlayView(context: Context) : View(context) {
         txt(c,"● ONLINE",1120f,54f,17f,green); txt(c,"AI CORE",1280f,54f,16f,Color.WHITE); txt(c,"▰ 92%",1400f,54f,18f,green)
     }
     private fun radar(c: Canvas) {
-        // Compact radar: keeps the central HUD clear and avoids colliding with side panels.
+        // Compact radar keeps the central HUD clear and avoids side-panel collisions.
         val cx=770f; val cy=340f
         p.style=Paint.Style.STROKE; p.strokeWidth=2.4f; p.color=cyan
         listOf(42f,84f,126f,168f).forEachIndexed { i, radius ->
@@ -117,34 +119,23 @@ class HudOverlayView(context: Context) : View(context) {
         for(a in 0..345 step 15) {
             val r=Math.toRadians(a.toDouble())
             val inner=if(a%45==0)168f else 176f
-            c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,
-                cx+cos(r).toFloat()*184f,cy+sin(r).toFloat()*184f,p)
+            c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,cx+cos(r).toFloat()*184f,cy+sin(r).toFloat()*184f,p)
         }
-        // Animated sweep with a restrained glow.
         p.strokeWidth=9f
         p.color=Color.argb(75, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
         val a=Math.toRadians(sweep.toDouble())
         c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
-        p.strokeWidth=2.5f
-        p.color=cyan
+        p.strokeWidth=2.5f; p.color=cyan
         c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
         sweep=(sweep+2f)%360f
 
-        // Small simulated contact markers are decorative only, not AI detections.
-        p.style=Paint.Style.FILL
-        p.color=green
-        c.drawCircle(cx+72f,cy-48f,4.5f,p)
-        c.drawCircle(cx-104f,cy+62f,4.5f,p)
-        p.color=Color.argb(210,0,160,255)
-        c.drawCircle(cx,cy,15f,p)
-        p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE
-        c.drawCircle(cx,cy,21f,p)
-
-        txt(c,"N",cx-7f,cy-198f,17f,cyan)
-        txt(c,"E",cx+196f,cy+6f,17f,cyan)
-        txt(c,"W",cx-211f,cy+6f,17f,cyan)
-        txt(c,"S",cx-6f,cy+218f,17f,cyan)
-        txt(c,if(scanning) "TARGET LOCK" else "RADAR STANDBY",cx-68f,cy+34f,12f,Color.WHITE)
+        p.style=Paint.Style.FILL; p.color=green
+        c.drawCircle(cx+72f,cy-48f,4.5f,p); c.drawCircle(cx-104f,cy+62f,4.5f,p)
+        p.color=Color.argb(210,0,160,255); c.drawCircle(cx,cy,15f,p)
+        p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE; c.drawCircle(cx,cy,21f,p)
+        txt(c,"N",cx-7f,cy-198f,17f,cyan); txt(c,"E",cx+196f,cy+6f,17f,cyan)
+        txt(c,"W",cx-211f,cy+6f,17f,cyan); txt(c,"S",cx-6f,cy+218f,17f,cyan)
+        txt(c,if(scanning) "RADAR SCANNING" else "RADAR STANDBY",cx-83f,cy+34f,12f,Color.WHITE)
     }
     private fun panel(c:Canvas,l:Float,t:Float,r:Float,b:Float,title:String) {
         p.style=Paint.Style.FILL; p.color=ink; c.drawRoundRect(RectF(l,t,r,b),16f,16f,p)
@@ -160,7 +151,15 @@ class HudOverlayView(context: Context) : View(context) {
     override fun onTouchEvent(event:MotionEvent):Boolean {
         if(event.action==MotionEvent.ACTION_UP) {
             val x=event.x*1536f/width; val y=event.y*864f/height
-            if(y in 790f..860f && x in 190f..350f) { scanning=!scanning; invalidate() }
+            if(y in 790f..860f && x in 190f..350f) {
+                scanning=!scanning
+                onRadarStateChanged?.invoke(scanning,soundEnabled)
+                invalidate()
+            } else if(y in 790f..860f && x in 1080f..1325f) {
+                soundEnabled=!soundEnabled
+                onRadarStateChanged?.invoke(scanning,soundEnabled)
+                invalidate()
+            }
         }
         return true
     }
