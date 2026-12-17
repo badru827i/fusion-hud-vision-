@@ -104,21 +104,47 @@ class HudOverlayView(context: Context) : View(context) {
         txt(c,"● ONLINE",1120f,54f,17f,green); txt(c,"AI CORE",1280f,54f,16f,Color.WHITE); txt(c,"▰ 92%",1400f,54f,18f,green)
     }
     private fun radar(c: Canvas) {
+        // Compact radar: keeps the central HUD clear and avoids colliding with side panels.
         val cx=770f; val cy=340f
-        p.style=Paint.Style.STROKE; p.strokeWidth=3f; p.color=cyan
-        listOf(85f,145f,205f,260f).forEach { c.drawCircle(cx,cy,it,p) }
-        c.drawLine(cx-290,cy,cx+290,cy,p); c.drawLine(cx,cy-290,cx,cy+290,p)
-        for(a in 0..345 step 15) {
-            val r=Math.toRadians(a.toDouble()); val inner=if(a%45==0)265f else 276f
-            c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,cx+cos(r).toFloat()*290f,cy+sin(r).toFloat()*290f,p)
+        p.style=Paint.Style.STROKE; p.strokeWidth=2.4f; p.color=cyan
+        listOf(42f,84f,126f,168f).forEachIndexed { i, radius ->
+            p.alpha = if (i == 3) 230 else 145
+            c.drawCircle(cx,cy,radius,p)
         }
-        p.strokeWidth=13f; p.color=Color.argb(100, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
+        p.alpha=255
+        c.drawLine(cx-184f,cy,cx+184f,cy,p)
+        c.drawLine(cx,cy-184f,cx,cy+184f,p)
+        for(a in 0..345 step 15) {
+            val r=Math.toRadians(a.toDouble())
+            val inner=if(a%45==0)168f else 176f
+            c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,
+                cx+cos(r).toFloat()*184f,cy+sin(r).toFloat()*184f,p)
+        }
+        // Animated sweep with a restrained glow.
+        p.strokeWidth=9f
+        p.color=Color.argb(75, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
         val a=Math.toRadians(sweep.toDouble())
-        c.drawLine(cx,cy,cx+cos(a).toFloat()*255f,cy+sin(a).toFloat()*255f,p)
+        c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
+        p.strokeWidth=2.5f
+        p.color=cyan
+        c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
         sweep=(sweep+2f)%360f
-        p.style=Paint.Style.FILL; p.color=Color.argb(210,0,160,255); c.drawCircle(cx,cy,27f,p)
-        txt(c,"N",760f,90f,25f,cyan); txt(c,"E",1065f,348f,25f,cyan); txt(c,"W",470f,348f,25f,cyan); txt(c,"S",760f,635f,25f,cyan)
-        txt(c,if(scanning) "TARGET LOCK" else "RADAR STANDBY",710f,400f,15f,Color.WHITE)
+
+        // Small simulated contact markers are decorative only, not AI detections.
+        p.style=Paint.Style.FILL
+        p.color=green
+        c.drawCircle(cx+72f,cy-48f,4.5f,p)
+        c.drawCircle(cx-104f,cy+62f,4.5f,p)
+        p.color=Color.argb(210,0,160,255)
+        c.drawCircle(cx,cy,15f,p)
+        p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE
+        c.drawCircle(cx,cy,21f,p)
+
+        txt(c,"N",cx-7f,cy-198f,17f,cyan)
+        txt(c,"E",cx+196f,cy+6f,17f,cyan)
+        txt(c,"W",cx-211f,cy+6f,17f,cyan)
+        txt(c,"S",cx-6f,cy+218f,17f,cyan)
+        txt(c,if(scanning) "TARGET LOCK" else "RADAR STANDBY",cx-68f,cy+34f,12f,Color.WHITE)
     }
     private fun panel(c:Canvas,l:Float,t:Float,r:Float,b:Float,title:String) {
         p.style=Paint.Style.FILL; p.color=ink; c.drawRoundRect(RectF(l,t,r,b),16f,16f,p)
