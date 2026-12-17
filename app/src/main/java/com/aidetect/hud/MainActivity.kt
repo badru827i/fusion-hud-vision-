@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var hud: HudOverlayView
+    private lateinit var radarAudio: RadarAudioController
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else hud.setCameraState(false)
     }
@@ -24,8 +25,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        radarAudio = RadarAudioController(this)
         previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
-        hud = HudOverlayView(this)
+        hud = HudOverlayView(this).apply {
+            onRadarStateChanged = { scanning, soundEnabled ->
+                radarAudio.setSoundEnabled(soundEnabled)
+                radarAudio.setScanning(scanning)
+            }
+        }
         setContentView(FrameLayout(this).apply {
             addView(previewView, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
@@ -44,5 +51,9 @@ class MainActivity : ComponentActivity() {
                 hud.setCameraState(true)
             }.onFailure { hud.setCameraState(false) }
         }, ContextCompat.getMainExecutor(this))
+    }
+    override fun onDestroy() {
+        if (::radarAudio.isInitialized) radarAudio.release()
+        super.onDestroy()
     }
 }
