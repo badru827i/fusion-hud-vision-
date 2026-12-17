@@ -104,67 +104,65 @@ class HudOverlayView(context: Context) : View(context) {
      */
     private fun drawHologram(c: Canvas) {
         val cx = 1297f
-        val cy = 462f
-        val rx = 112f
-        val ry = 78f
-        val label = detectedObjects.firstOrNull()?.label?.uppercase() ?: "WAITING FOR OBJECT"
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.5f
-        p.color = Color.argb(90, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
-        // Perspective floor grid under the floating model.
-        for (i in -4..4) {
-            val x = cx + i * 27f
-            c.drawLine(cx + (x-cx)*0.55f, 535f, x, 500f, p)
+        val cy = 455f
+        val item = detectedObjects.firstOrNull()
+        val label = item?.label?.lowercase().orEmpty()
+        val title = item?.label?.uppercase() ?: "WAITING FOR OBJECT"
+        // Label-guided proxy proportions: visual aid only, not a reconstructed 3D scan.
+        val (halfW, halfH, halfD) = when {
+            "person" in label -> Triple(0.48, 1.0, 0.30)
+            "bottle" in label || "cup" in label -> Triple(0.34, 0.92, 0.34)
+            "phone" in label || "remote" in label -> Triple(0.42, 0.82, 0.13)
+            "book" in label || "laptop" in label -> Triple(0.78, 0.58, 0.20)
+            else -> Triple(0.68, 0.72, 0.58)
         }
-        for (i in 0..5) {
-            val y = 500f + i * 7f
-            c.drawLine(cx - 112f + i*5f, y, cx + 112f - i*5f, y, p)
-        }
-        p.color = Color.argb(175, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
-        p.strokeWidth = 2f
-        c.drawOval(RectF(cx-rx, cy-ry, cx+rx, cy+ry), p)
-        c.drawOval(RectF(cx-rx*0.72f, cy-ry*0.55f, cx+rx*0.72f, cy+ry*0.55f), p)
-
-        // Rotating latitude/longitude mesh with perspective projection.
         val angle = Math.toRadians(hologramAngle.toDouble())
-        fun project(lat: Double, lon: Double): Pair<Float, Float> {
-            val x = cos(lat) * sin(lon + angle)
-            val y = sin(lat)
-            val z = cos(lat) * cos(lon + angle)
-            val perspective = 1.0 / (1.0 + z * 0.22)
-            return Pair(cx + (x * rx * perspective).toFloat(), cy + (y * ry * perspective).toFloat())
+        fun project(x: Double, y: Double, z: Double): Pair<Float, Float> {
+            val xr = x * cos(angle) - z * sin(angle)
+            val zr = x * sin(angle) + z * cos(angle)
+            val perspective = 1.0 / (1.0 + zr * 0.20)
+            return Pair(cx + (xr * 94.0 * perspective).toFloat(),
+                cy + (y * 112.0 * perspective).toFloat())
         }
+        val corners = listOf(
+            project(-halfW,-halfH,-halfD), project(halfW,-halfH,-halfD),
+            project(halfW,halfH,-halfD), project(-halfW,halfH,-halfD),
+            project(-halfW,-halfH,halfD), project(halfW,-halfH,halfD),
+            project(halfW,halfH,halfD), project(-halfW,halfH,halfD)
+        )
+        val edges = listOf(0 to 1,1 to 2,2 to 3,3 to 0,4 to 5,5 to 6,6 to 7,7 to 4,
+            0 to 4,1 to 5,2 to 6,3 to 7)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.2f
         p.color = cyan
-        p.strokeWidth = 1.8f
-        for (latStep in -3..3) {
-            val lat = latStep * Math.PI / 8.0
-            var previous: Pair<Float, Float>? = null
-            for (step in 0..48) {
-                val point = project(lat, step * Math.PI * 2.0 / 48.0)
-                previous?.let { c.drawLine(it.first, it.second, point.first, point.second, p) }
-                previous = point
+        edges.forEach { (a,b) ->
+            c.drawLine(corners[a].first,corners[a].second,corners[b].first,corners[b].second,p)
+        }
+        for (slice in 1..3) {
+            val y = -halfH + (2.0 * halfH * slice / 4.0)
+            val ring = listOf(
+                project(-halfW,y,-halfD), project(halfW,y,-halfD),
+                project(halfW,y,halfD), project(-halfW,y,halfD)
+            )
+            for (i in ring.indices) {
+                val a = ring[i]; val b = ring[(i+1)%ring.size]
+                c.drawLine(a.first,a.second,b.first,b.second,p)
             }
         }
-        for (lonStep in 0..11) {
-            val lon = lonStep * Math.PI / 6.0
-            var previous: Pair<Float, Float>? = null
-            for (step in 0..32) {
-                val lat = -Math.PI/2.0 + step * Math.PI / 32.0
-                val point = project(lat, lon)
-                previous?.let { c.drawLine(it.first, it.second, point.first, point.second, p) }
-                previous = point
-            }
-        }
-        // Moving scan plane and glow marker.
-        val scanY = cy - ry + ((hologramAngle % 180f) / 180f) * ry * 2f
-        p.color = Color.argb(120, 0, 255, 255)
+        p.color = Color.argb(100,0,230,255)
+        p.strokeWidth = 1.5f
+        c.drawOval(RectF(cx-105f,cy+83f,cx+105f,cy+115f),p)
+        c.drawOval(RectF(cx-75f,cy+90f,cx+75f,cy+108f),p)
+        val scanY = cy - 112f + ((hologramAngle % 180f) / 180f) * 224f
+        p.color = Color.argb(125,0,255,255)
         p.strokeWidth = 3f
-        c.drawLine(cx-rx*0.72f, scanY, cx+rx*0.72f, scanY, p)
+        c.drawLine(cx-100f,scanY,cx+100f,scanY,p)
         p.style = Paint.Style.FILL
-        p.color = Color.argb(45, 0, 220, 255)
-        c.drawCircle(cx, cy, 10f, p)
-        txt(c, label.take(25), 1160f, 565f, 15f, Color.WHITE)
-        txt(c, "LIVE 3D HOLOGRAM • ROTATING", 1160f, 550f, 10f, cyan)
+        p.color = Color.argb(55,0,220,255)
+        c.drawCircle(cx,cy,8f,p)
+        txt(c,title.take(25),1160f,565f,15f,Color.WHITE)
+        val confidence = item?.confidence?.takeIf { it > 0f }?.let { " • ${(it*100).toInt()}%" } ?: ""
+        txt(c,"3D WIRE MODEL$confidence",1160f,550f,10f,cyan)
         hologramAngle = (hologramAngle + 2.2f) % 360f
     }
 
