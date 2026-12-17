@@ -17,22 +17,43 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var hud: HudOverlayView
+    private lateinit var radioMonitor: RadioSignalMonitor
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else hud.setCameraState(false)
     }
+    private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // The monitor still reports Wi-Fi when cellular permission is declined.
+        radioMonitor.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
-        previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
+        previewView = PreviewView(this).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
         hud = HudOverlayView(this)
+        radioMonitor = RadioSignalMonitor(this) { value ->
+            runOnUiThread { hud.setRadioTelemetry(value) }
+        }
         setContentView(FrameLayout(this).apply {
             addView(previewView, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
         })
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else permission.launch(Manifest.permission.CAMERA)
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+            radioMonitor.start()
+        } else {
+            phonePermission.launch(Manifest.permission.READ_PHONE_STATE)
+        }
     }
+
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -44,5 +65,10 @@ class MainActivity : ComponentActivity() {
                 hud.setCameraState(true)
             }.onFailure { hud.setCameraState(false) }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onDestroy() {
+        radioMonitor.stop()
+        super.onDestroy()
     }
 }
