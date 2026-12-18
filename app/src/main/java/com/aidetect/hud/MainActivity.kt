@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -17,6 +18,7 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var hud: HudOverlayView
+    private var objectAnalyzer: ObjectDetectionAnalyzer? = null
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else hud.setCameraState(false)
     }
@@ -39,10 +41,25 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 val provider = future.get()
                 val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                objectAnalyzer?.close()
+                objectAnalyzer = ObjectDetectionAnalyzer(
+                    onResults = { items -> runOnUiThread { hud.setDetections(items) } },
+                    onError = { runOnUiThread { hud.setDetectionError() } }
+                )
+                analysis.setAnalyzer(ContextCompat.getMainExecutor(this), objectAnalyzer!!)
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 hud.setCameraState(true)
             }.onFailure { hud.setCameraState(false) }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onDestroy() {
+        objectAnalyzer?.close()
+        objectAnalyzer = null
+        super.onDestroy()
     }
 }
