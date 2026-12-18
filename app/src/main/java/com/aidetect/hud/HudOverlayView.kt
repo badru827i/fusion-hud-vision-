@@ -10,6 +10,8 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
 
+data class VisionDetection(val label: String, val confidence: Float, val centerX: Float)
+
 class HudOverlayView(context: Context) : View(context) {
     private val cyan = Color.rgb(0, 210, 255)
     private val green = Color.rgb(0, 255, 90)
@@ -17,9 +19,20 @@ class HudOverlayView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cameraOnline = false
     private var scanning = false
+    private var detections: List<VisionDetection> = emptyList()
+    private var detectionError = false
     private var sweep = 0f
 
     fun setCameraState(value: Boolean) { cameraOnline = value; invalidate() }
+    fun setDetections(items: List<VisionDetection>) {
+        detections = items
+        detectionError = false
+        invalidate()
+    }
+    fun setDetectionError() {
+        detectionError = true
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -56,11 +69,24 @@ class HudOverlayView(context: Context) : View(context) {
         radar(canvas)
 
         panel(canvas, 1100f, 102f, 1515f, 336f, "DETECTION RESULTS")
-        listOf("HUMAN" to "98.7%   8.4m", "VEHICLE" to "97.2%  23.1m", "OBJECT" to "95.6%  18.7m", "DRONE" to "93.1%  32.5m").forEachIndexed { i, row ->
-            val y = 165f+i*43f
-            txt(canvas, "▣  ${row.first}", 1128f, y, 17f, Color.WHITE)
-            txt(canvas, row.second, 1320f, y, 15f, green)
-            rule(canvas, 1120f, y+14f, 1495f, y+14f)
+        val resultRows = detections.ifEmpty { emptyList() }
+        if (detectionError) {
+            txt(canvas, "DETECTION ERROR — CHECK MODEL / CAMERA", 1128f, 165f, 15f, Color.YELLOW)
+        } else if (resultRows.isEmpty()) {
+            txt(canvas, "NO OBJECTS DETECTED", 1128f, 165f, 16f, Color.WHITE)
+            txt(canvas, "LIVE ON-DEVICE SCAN ACTIVE", 1128f, 205f, 14f, cyan)
+        } else {
+            resultRows.forEachIndexed { i, item ->
+                val y = 165f + i * 43f
+                val direction = when {
+                    item.centerX < 0.38f -> "LEFT"
+                    item.centerX > 0.62f -> "RIGHT"
+                    else -> "CENTER"
+                }
+                txt(canvas, "▣  \${item.label}", 1128f, y, 17f, Color.WHITE)
+                txt(canvas, "\${(item.confidence * 100).toInt()}%  $direction", 1320f, y, 15f, green)
+                rule(canvas, 1120f, y + 14f, 1495f, y + 14f)
+            }
         }
         panel(canvas, 1080f, 355f, 1515f, 580f, "3D HOLOGRAM")
         for (i in 0..8) {
@@ -130,11 +156,14 @@ class HudOverlayView(context: Context) : View(context) {
         c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
         sweep=(sweep+2f)%360f
 
-        // Small simulated contact markers are decorative only, not AI detections.
+        // Radar contacts are derived from live detector horizontal positions.
         p.style=Paint.Style.FILL
-        p.color=green
-        c.drawCircle(cx+72f,cy-48f,4.5f,p)
-        c.drawCircle(cx-104f,cy+62f,4.5f,p)
+        detections.forEach { item ->
+            val dx = (item.centerX - 0.5f) * 270f
+            val dy = -72f - (item.confidence.coerceIn(0f, 1f) * 35f)
+            p.color = green
+            c.drawCircle(cx + dx, cy + dy, 5.5f, p)
+        }
         p.color=Color.argb(210,0,160,255)
         c.drawCircle(cx,cy,15f,p)
         p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE
