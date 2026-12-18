@@ -1,0 +1,77 @@
+name: FUSION AI Test Bot
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fusion-ai-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Android build + automated test bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Run Android emulator tests (when instrumentation tests exist)
+        if: ${{ hashFiles('app/src/androidTest/**/*.kt', 'app/src/androidTest/**/*.java') != '' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
+      - name: Collect test reports and APK
+        if: always()
+        run: |
+          mkdir -p bot-report
+          find app/build/test-results app/build/reports app/build/outputs/apk -type f 2>/dev/null | sort > bot-report/files.txt || true
+          cp -R app/build/test-results bot-report/ 2>/dev/null || true
+          cp -R app/build/reports bot-report/ 2>/dev/null || true
+          cp -R app/build/outputs/apk bot-report/ 2>/dev/null || true
+          {
+            echo "# FUSION AI Test Bot"
+            echo
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Branch: ${GITHUB_REF_NAME}"
+            echo "- Event: ${GITHUB_EVENT_NAME}"
+            echo "- Result: inspect this workflow run for build/test job status."
+            echo
+            echo "## Test scope"
+            echo "- Gradle unit tests"
+            echo "- Debug APK build"
+            echo "- Android emulator instrumentation tests when app/src/androidTest contains tests"
+            echo "- Test reports and APK are uploaded as artifacts"
+            echo
+            echo "Note: emulator tests do not replace physical-camera validation. Camera/object-scanning behavior still needs real-device testing or deterministic test frames."
+          } > bot-report/README.md
+      - name: Upload APK and bot report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fusion-ai-test-bot-report
+          path: bot-report/
+          if-no-files-found: warn
+          retention-days: 14
