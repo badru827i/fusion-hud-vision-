@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var hud: HudOverlayView
     private lateinit var analysisExecutor: ExecutorService
-    private val detector by lazy {
+    private val detectorDelegate = lazy {
         val options = ObjectDetectorOptions.Builder()
             .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
             .enableMultipleObjects()
@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
             .build()
         ObjectDetection.getClient(options)
     }
+    private val detector by detectorDelegate
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else hud.setCameraState(false)
     }
@@ -115,7 +117,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::analysisExecutor.isInitialized) analysisExecutor.shutdown()
         if (::hud.isInitialized) hud.setCameraState(false)
-        if (::detector.isInitialized()) detector.close()
+        if (detectorDelegate.isInitialized()) detector.close()
         super.onDestroy()
     }
 }
