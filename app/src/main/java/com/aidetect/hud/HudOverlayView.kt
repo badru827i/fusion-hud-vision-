@@ -12,14 +12,27 @@ import kotlin.math.sin
 
 class HudOverlayView(context: Context) : View(context) {
     private val cyan = Color.rgb(0, 210, 255)
-    private val green = Color.rgb(0, 255, 90)
-    private val ink = Color.argb(225, 2, 14, 30)
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val green = Color.rgb(0, 255, 120)
+    private val amber = Color.rgb(255, 190, 45)
+    private val ink = Color.argb(218, 2, 14, 30)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cameraOnline = false
-    private var scanning = false
+    private var scanning = true
     private var sweep = 0f
+    private var inferenceError = false
+    private var detections: List<DetectionItem> = emptyList()
+    private var frameWidth = 1
+    private var frameHeight = 1
 
     fun setCameraState(value: Boolean) { cameraOnline = value; invalidate() }
+    fun setInferenceError(value: Boolean) { inferenceError = value; invalidate() }
+    fun setDetections(items: List<DetectionItem>, width: Int, height: Int) {
+        detections = items
+        frameWidth = width.coerceAtLeast(1)
+        frameHeight = height.coerceAtLeast(1)
+        inferenceError = false
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -27,140 +40,194 @@ class HudOverlayView(context: Context) : View(context) {
         val sy = height / 864f
         canvas.save()
         canvas.scale(sx, sy)
-        p.style = Paint.Style.FILL
-        p.color = Color.argb(105, 0, 7, 22)
-        canvas.drawRect(0f, 0f, 1536f, 864f, p)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(92, 0, 7, 22)
+        canvas.drawRect(0f, 0f, 1536f, 864f, paint)
         grid(canvas)
+        drawDetectionBoxes(canvas)
         header(canvas)
+
         panel(canvas, 20f, 102f, 438f, 352f, "SYSTEM STATUS")
-        listOf("CAMERA" to if (cameraOnline) "ACTIVE" else "WAITING", "AI ENGINE" to "READY", "RADAR" to "ONLINE", "TRACKING" to if (scanning) "ACTIVE" else "STANDBY").forEachIndexed { i, pair ->
+        val status = listOf(
+            "CAMERA" to if (cameraOnline) "ACTIVE" else "WAITING",
+            "AI ENGINE" to if (inferenceError) "ERROR" else "ML KIT",
+            "OBJECTS" to detections.size.toString(),
+            "TRACKING" to if (detections.any { it.trackingId != null }) "ACTIVE" else "SEARCHING"
+        )
+        status.forEachIndexed { i, pair ->
             val y = 160f + i * 43f
-            txt(canvas, "◈  ${pair.first}", 48f, y, 17f, Color.WHITE)
-            txt(canvas, pair.second, 270f, y, 17f, green)
+            text(canvas, "◈  ${pair.first}", 48f, y, 17f, Color.WHITE)
+            text(canvas, pair.second, 270f, y, 17f, if (inferenceError) amber else green)
             rule(canvas, 42f, y + 13f, 420f, y + 13f)
         }
-        txt(canvas, "PERFORMANCE", 42f, 350f, 18f, cyan)
-        for (i in 0..32) { p.color = cyan; canvas.drawRect(45f+i*10f, 405f-(12+(i*17)%42), 51f+i*10f, 405f, p) }
-        txt(canvas, "98%", 330f, 423f, 34f, cyan)
+        text(canvas, "LIVE INFERENCE", 42f, 350f, 18f, cyan)
+        text(canvas, if (inferenceError) "INFERENCE ERROR" else "ON-DEVICE OBJECT DETECTOR", 45f, 390f, 14f, Color.WHITE)
+        text(canvas, "CAMERA FPS: DEVICE DEPENDENT", 45f, 420f, 12f, cyan)
 
-        panel(canvas, 20f, 470f, 458f, 610f, "CAMERA VIEW")
-        txt(canvas, if (cameraOnline) "LIVE CAMERA PREVIEW" else "CAMERA PERMISSION REQUIRED", 48f, 530f, 17f, cyan)
-        txt(canvas, "DETECTION BOXES • AWAITING MODEL", 48f, 566f, 13f, Color.WHITE)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = cyan
-        canvas.drawRect(48f, 490f, 430f, 590f, p)
-        panel(canvas, 20f, 626f, 458f, 770f, "DEPTH MAP")
-        txt(canvas, "DEPTH ESTIMATION • MODEL PENDING", 45f, 690f, 14f, Color.WHITE)
-        p.style = Paint.Style.FILL; p.color = Color.argb(130, 0, 150, 255)
-        canvas.drawRoundRect(45f, 708f, 430f, 748f, 8f, 8f, p)
+        panel(canvas, 20f, 470f, 458f, 610f, "VISION FEED")
+        text(canvas, if (cameraOnline) "CAMERA STREAM ACTIVE" else "CAMERA PERMISSION REQUIRED", 48f, 530f, 15f, cyan)
+        text(canvas, "LIVE BOXES ARE DRAWN OVER CAMERA", 48f, 566f, 12f, Color.WHITE)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = cyan
+        canvas.drawRect(48f, 490f, 430f, 590f, paint)
+
+        panel(canvas, 20f, 626f, 458f, 770f, "SENSOR STATUS")
+        text(canvas, "RGB CAMERA  •  ACTIVE", 45f, 690f, 14f, green)
+        text(canvas, "DEPTH SENSOR  •  NOT VERIFIED", 45f, 725f, 13f, amber)
+        text(canvas, "NO METRIC DISTANCE CLAIM", 45f, 750f, 11f, Color.WHITE)
 
         radar(canvas)
 
-        panel(canvas, 1100f, 102f, 1515f, 336f, "DETECTION RESULTS")
-        listOf("HUMAN" to "98.7%   8.4m", "VEHICLE" to "97.2%  23.1m", "OBJECT" to "95.6%  18.7m", "DRONE" to "93.1%  32.5m").forEachIndexed { i, row ->
-            val y = 165f+i*43f
-            txt(canvas, "▣  ${row.first}", 1128f, y, 17f, Color.WHITE)
-            txt(canvas, row.second, 1320f, y, 15f, green)
-            rule(canvas, 1120f, y+14f, 1495f, y+14f)
-        }
-        panel(canvas, 1080f, 355f, 1515f, 580f, "3D HOLOGRAM")
-        for (i in 0..8) {
-            val x=1130f+i*40f; val h=40f+(i*37)%115
-            p.style=Paint.Style.STROKE; p.strokeWidth=2f; p.color=cyan
-            canvas.drawRect(x,540f-h,x+22f,540f,p)
-            canvas.drawLine(x,540f-h,x+11f,522f-h,p)
-        }
-        panel(canvas, 1100f, 598f, 1515f, 770f, "LOG SYSTEM")
-        listOf("AI Detection initialized", "Camera service ready", "Vision model pending", "Radar interface online").forEachIndexed { i, v ->
-            txt(canvas, "[12:45:${17+i}]  $v", 1120f, 650f+i*28f, 13f, Color.WHITE)
+        panel(canvas, 1100f, 102f, 1515f, 336f, "LIVE DETECTIONS")
+        if (detections.isEmpty()) {
+            text(canvas, if (cameraOnline) "SEARCHING FOR OBJECTS..." else "WAITING FOR CAMERA", 1128f, 175f, 15f, Color.WHITE)
+            text(canvas, "NO DETECTIONS YET", 1128f, 215f, 13f, cyan)
+        } else {
+            detections.take(4).forEachIndexed { i, item ->
+                val y = 165f + i * 43f
+                val score = item.confidence?.let { "${(it * 100).toInt()}%" } ?: "LABEL N/A"
+                text(canvas, "▣  ${item.label.uppercase()}", 1128f, y, 15f, Color.WHITE)
+                text(canvas, score, 1390f, y, 15f, green)
+                rule(canvas, 1120f, y + 14f, 1495f, y + 14f)
+            }
         }
 
-        panel(canvas, 478f, 625f, 650f, 770f, "DISTANCE")
-        txt(canvas, "--.- m", 500f, 690f, 26f, cyan); txt(canvas, "SPEED  0.0 m/s", 500f, 742f, 17f, cyan)
-        panel(canvas, 895f, 625f, 1070f, 770f, "DIRECTION")
-        txt(canvas, "N 15°", 920f, 690f, 25f, cyan); txt(canvas, "ALTITUDE  --.- m", 920f, 742f, 16f, cyan)
-        p.style=Paint.Style.STROKE; p.strokeWidth=7f; p.color=Color.BLUE
-        canvas.drawCircle(770f,700f,78f,p); p.strokeWidth=2f; p.color=cyan; canvas.drawCircle(770f,700f,94f,p)
-        txt(canvas, "AI", 746f,713f,38f,cyan)
-
-        panel(canvas,18f,790f,1518f,850f,"")
-        listOf("MENU","SCAN","RADAR","ANALYZE","AI DETECT  v1.0","3D MODE","SETTINGS","EXIT").forEachIndexed { i,v ->
-            val x=listOf(45f,205f,365f,525f,685f,960f,1130f,1350f)[i]
-            txt(canvas,v,x,829f,if(i==4)22f else 16f,cyan)
+        panel(canvas, 1080f, 355f, 1515f, 580f, "OBJECT INTELLIGENCE")
+        val selected = detections.firstOrNull()
+        if (selected == null) {
+            text(canvas, "SELECTED OBJECT: NONE", 1110f, 415f, 14f, Color.WHITE)
+            text(canvas, "SHAPE / MATERIAL: WAITING", 1110f, 450f, 13f, amber)
+            text(canvas, "DEPTH: MODEL NOT INSTALLED", 1110f, 485f, 13f, amber)
+        } else {
+            val ratio = if (selected.height > 0f) selected.width / selected.height else 0f
+            val shape = when {
+                ratio > 1.35f -> "WIDE / RECTANGULAR"
+                ratio < 0.72f -> "TALL / NARROW"
+                else -> "ROUGHLY COMPACT"
+            }
+            text(canvas, "OBJECT: ${selected.label.uppercase()}", 1110f, 410f, 15f, Color.WHITE)
+            text(canvas, "TRACK ID: ${selected.trackingId ?: "UNAVAILABLE"}", 1110f, 445f, 13f, cyan)
+            text(canvas, "2D SHAPE: $shape", 1110f, 480f, 13f, green)
+            text(canvas, "MATERIAL: NOT CLASSIFIED", 1110f, 515f, 13f, amber)
+            text(canvas, "DEPTH: NOT AVAILABLE", 1110f, 550f, 13f, amber)
         }
+
+        panel(canvas, 1100f, 598f, 1515f, 770f, "RADAR CONTACT LOG")
+        detections.take(4).forEachIndexed { i, item ->
+            val dx = ((item.centerX / frameWidth) - 0.5f) * 2f
+            val dy = ((item.centerY / frameHeight) - 0.5f) * 2f
+            text(canvas, "${item.label.uppercase()}  REL ${if (dx < 0) "L" else "R"} ${(kotlin.math.abs(dx) * 100).toInt()}%", 1120f, 645f + i * 27f, 12f, cyan)
+        }
+        if (detections.isEmpty()) text(canvas, "RADAR HAS NO LIVE CONTACTS", 1120f, 650f, 13f, Color.WHITE)
+
+        panel(canvas, 478f, 625f, 650f, 770f, "RANGE")
+        text(canvas, "N/A", 500f, 690f, 26f, amber)
+        text(canvas, "NO DEPTH MODEL", 500f, 742f, 13f, Color.WHITE)
+        panel(canvas, 895f, 625f, 1070f, 770f, "BEARING")
+        text(canvas, "RELATIVE", 910f, 690f, 20f, cyan)
+        text(canvas, "IMAGE PLANE", 910f, 742f, 13f, Color.WHITE)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = cyan
+        canvas.drawCircle(770f, 700f, 78f, paint); canvas.drawCircle(770f, 700f, 94f, paint)
+        text(canvas, "AI", 746f, 713f, 38f, cyan)
+
+        panel(canvas, 18f, 790f, 1518f, 850f, "")
+        val controls = listOf("MENU", if (scanning) "SCAN ON" else "SCAN OFF", "RADAR", "ANALYZE", "AI DETECT  v2.0", "3D VIEW", "SETTINGS", "EXIT")
+        val xs = listOf(45f, 205f, 365f, 525f, 685f, 960f, 1130f, 1350f)
+        controls.forEachIndexed { i, value -> text(canvas, value, xs[i], 829f, if (i == 4) 22f else 16f, cyan) }
         canvas.restore()
         postInvalidateDelayed(80)
     }
 
+    private fun drawDetectionBoxes(c: Canvas) {
+        if (!scanning) return
+        detections.forEach { item ->
+            val rect = RectF(
+                item.left / frameWidth * 1536f,
+                item.top / frameHeight * 864f,
+                item.right / frameWidth * 1536f,
+                item.bottom / frameHeight * 864f
+            )
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 3f; paint.color = cyan
+            c.drawRect(rect, paint)
+            paint.style = Paint.Style.FILL; paint.color = Color.argb(210, 0, 20, 42)
+            val label = "${item.label.uppercase()} ${item.confidence?.let { (it * 100).toInt().toString() + "%" } ?: ""}"
+            c.drawRect(rect.left, (rect.top - 27f).coerceAtLeast(88f), rect.left + 210f, rect.top, paint)
+            text(c, label, rect.left + 5f, (rect.top - 8f).coerceAtLeast(105f), 14f, cyan)
+        }
+    }
+
     private fun grid(c: Canvas) {
-        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(35, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
-        for(x in 0..1536 step 48) c.drawLine(x.toFloat(),85f,x.toFloat(),780f,p)
-        for(y in 85..780 step 48) c.drawLine(0f,y.toFloat(),1536f,y.toFloat(),p)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        paint.color = Color.argb(28, 0, 210, 255)
+        for (x in 0..1536 step 48) c.drawLine(x.toFloat(), 85f, x.toFloat(), 780f, paint)
+        for (y in 85..780 step 48) c.drawLine(0f, y.toFloat(), 1536f, y.toFloat(), paint)
     }
+
     private fun header(c: Canvas) {
-        panel(c,18f,16f,1518f,86f,"")
-        txt(c,"AI DETECT",55f,55f,34f,Color.WHITE)
-        txt(c,"J.A.R.V.I.S  VISION SYSTEM",58f,75f,11f,cyan)
-        txt(c,"REAL-TIME OBJECT DETECTION",610f,53f,22f,cyan)
-        txt(c,"● ONLINE",1120f,54f,17f,green); txt(c,"AI CORE",1280f,54f,16f,Color.WHITE); txt(c,"▰ 92%",1400f,54f,18f,green)
+        panel(c, 18f, 16f, 1518f, 86f, "")
+        text(c, "AI DETECT", 55f, 55f, 34f, Color.WHITE)
+        text(c, "J.A.R.V.I.S  VISION SYSTEM", 58f, 75f, 11f, cyan)
+        text(c, "REAL-TIME OBJECT DETECTION", 610f, 53f, 22f, cyan)
+        text(c, if (cameraOnline) "● CAMERA ONLINE" else "● CAMERA OFFLINE", 1090f, 54f, 15f, if (cameraOnline) green else amber)
+        text(c, "CORE v2.0", 1330f, 54f, 16f, Color.WHITE)
     }
+
     private fun radar(c: Canvas) {
-        // Compact radar: keeps the central HUD clear and avoids colliding with side panels.
-        val cx=770f; val cy=340f
-        p.style=Paint.Style.STROKE; p.strokeWidth=2.4f; p.color=cyan
-        listOf(42f,84f,126f,168f).forEachIndexed { i, radius ->
-            p.alpha = if (i == 3) 230 else 145
-            c.drawCircle(cx,cy,radius,p)
+        val cx = 770f; val cy = 340f
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = cyan
+        listOf(42f, 84f, 126f, 168f).forEach { c.drawCircle(cx, cy, it, paint) }
+        c.drawLine(cx - 184f, cy, cx + 184f, cy, paint)
+        c.drawLine(cx, cy - 184f, cx, cy + 184f, paint)
+        for (deg in 0..345 step 15) {
+            val angle = Math.toRadians(deg.toDouble())
+            val inner = if (deg % 45 == 0) 168f else 176f
+            c.drawLine(cx + cos(angle).toFloat() * inner, cy + sin(angle).toFloat() * inner,
+                cx + cos(angle).toFloat() * 184f, cy + sin(angle).toFloat() * 184f, paint)
         }
-        p.alpha=255
-        c.drawLine(cx-184f,cy,cx+184f,cy,p)
-        c.drawLine(cx,cy-184f,cx,cy+184f,p)
-        for(a in 0..345 step 15) {
-            val r=Math.toRadians(a.toDouble())
-            val inner=if(a%45==0)168f else 176f
-            c.drawLine(cx+cos(r).toFloat()*inner,cy+sin(r).toFloat()*inner,
-                cx+cos(r).toFloat()*184f,cy+sin(r).toFloat()*184f,p)
+        val angle = Math.toRadians(sweep.toDouble())
+        paint.strokeWidth = 8f; paint.color = Color.argb(70, 0, 210, 255)
+        c.drawLine(cx, cy, cx + cos(angle).toFloat() * 164f, cy + sin(angle).toFloat() * 164f, paint)
+        paint.strokeWidth = 2f; paint.color = cyan
+        c.drawLine(cx, cy, cx + cos(angle).toFloat() * 164f, cy + sin(angle).toFloat() * 164f, paint)
+        sweep = (sweep + 2f) % 360f
+        detections.forEach { item ->
+            val x = cx + ((item.centerX / frameWidth) - 0.5f) * 300f
+            val y = cy + ((item.centerY / frameHeight) - 0.5f) * 300f
+            paint.style = Paint.Style.FILL; paint.color = green
+            c.drawCircle(x.coerceIn(cx - 160f, cx + 160f), y.coerceIn(cy - 160f, cy + 160f), 5f, paint)
         }
-        // Animated sweep with a restrained glow.
-        p.strokeWidth=9f
-        p.color=Color.argb(75, Color.red(cyan), Color.green(cyan), Color.blue(cyan))
-        val a=Math.toRadians(sweep.toDouble())
-        c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
-        p.strokeWidth=2.5f
-        p.color=cyan
-        c.drawLine(cx,cy,cx+cos(a).toFloat()*164f,cy+sin(a).toFloat()*164f,p)
-        sweep=(sweep+2f)%360f
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f; paint.color = Color.WHITE
+        c.drawCircle(cx, cy, 15f, paint)
+        text(c, "N", cx - 7f, cy - 198f, 17f, cyan)
+        text(c, "E", cx + 196f, cy + 6f, 17f, cyan)
+        text(c, "W", cx - 211f, cy + 6f, 17f, cyan)
+        text(c, "S", cx - 6f, cy + 218f, 17f, cyan)
+        text(c, if (scanning) "LIVE CONTACTS" else "RADAR PAUSED", cx - 65f, cy + 34f, 12f, Color.WHITE)
+    }
 
-        // Small simulated contact markers are decorative only, not AI detections.
-        p.style=Paint.Style.FILL
-        p.color=green
-        c.drawCircle(cx+72f,cy-48f,4.5f,p)
-        c.drawCircle(cx-104f,cy+62f,4.5f,p)
-        p.color=Color.argb(210,0,160,255)
-        c.drawCircle(cx,cy,15f,p)
-        p.style=Paint.Style.STROKE; p.strokeWidth=1.5f; p.color=Color.WHITE
-        c.drawCircle(cx,cy,21f,p)
+    private fun panel(c: Canvas, l: Float, t: Float, r: Float, b: Float, title: String) {
+        paint.style = Paint.Style.FILL; paint.color = ink
+        c.drawRoundRect(RectF(l, t, r, b), 16f, 16f, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = cyan
+        c.drawRoundRect(RectF(l, t, r, b), 16f, 16f, paint)
+        if (title.isNotEmpty()) text(c, title, l + 20f, t + 30f, 18f, cyan)
+    }
 
-        txt(c,"N",cx-7f,cy-198f,17f,cyan)
-        txt(c,"E",cx+196f,cy+6f,17f,cyan)
-        txt(c,"W",cx-211f,cy+6f,17f,cyan)
-        txt(c,"S",cx-6f,cy+218f,17f,cyan)
-        txt(c,if(scanning) "TARGET LOCK" else "RADAR STANDBY",cx-68f,cy+34f,12f,Color.WHITE)
+    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int) {
+        paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size
+        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        c.drawText(value, x, y, paint)
     }
-    private fun panel(c:Canvas,l:Float,t:Float,r:Float,b:Float,title:String) {
-        p.style=Paint.Style.FILL; p.color=ink; c.drawRoundRect(RectF(l,t,r,b),16f,16f,p)
-        p.style=Paint.Style.STROKE; p.strokeWidth=2.5f; p.color=cyan; c.drawRoundRect(RectF(l,t,r,b),16f,16f,p)
-        if(title.isNotEmpty()) txt(c,title,l+20,t+30,19f,cyan)
+
+    private fun rule(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        paint.color = Color.argb(85, 0, 210, 255); c.drawLine(l, t, r, b, paint)
     }
-    private fun txt(c:Canvas,s:String,x:Float,y:Float,size:Float,color:Int) {
-        p.style=Paint.Style.FILL; p.color=color; p.textSize=size; p.typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD); c.drawText(s,x,y,p)
-    }
-    private fun rule(c:Canvas,l:Float,t:Float,r:Float,b:Float) {
-        p.style=Paint.Style.STROKE; p.strokeWidth=1f; p.color=Color.argb(85, Color.red(cyan), Color.green(cyan), Color.blue(cyan)); c.drawLine(l,t,r,b,p)
-    }
-    override fun onTouchEvent(event:MotionEvent):Boolean {
-        if(event.action==MotionEvent.ACTION_UP) {
-            val x=event.x*1536f/width; val y=event.y*864f/height
-            if(y in 790f..860f && x in 190f..350f) { scanning=!scanning; invalidate() }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) {
+            val x = event.x * 1536f / width
+            val y = event.y * 864f / height
+            if (y in 790f..860f && x in 190f..350f) { scanning = !scanning; invalidate() }
         }
         return true
     }
